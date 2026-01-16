@@ -1,0 +1,272 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>写真をとって採点</title>
+  <style>
+    body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; line-height:1.6; }
+    h1 { font-size: 28px; margin-bottom: 6px; }
+    .hint { color:#555; margin-top:0; }
+    .row { display:flex; gap:24px; align-items:flex-start; }
+    canvas { border:1px solid #999; background:white; }
+    .controls { display:flex; flex-direction:column; gap:12px; min-width:320px; }
+    label { display:flex; justify-content:space-between; gap:12px; align-items:center; }
+    input[type="range"] { width:180px; }
+    .card {
+      border: 2px solid #ddd;
+      border-radius: 10px;
+      padding: 14px;
+      margin: 10px 0;
+      background: #fafafa;
+    }
+    .bigbtn {
+      padding: 10px 14px;
+      font-size: 16px;
+      border-radius: 10px;
+      border: 1px solid #999;
+      cursor: pointer;
+    }
+    .primary {
+      background: #0b6cff;
+      color: white;
+      border: none;
+    }
+    .note { color:#666; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <h1>お手本：{{ sample.title|default:"(no title)" }}</h1>
+
+  <!-- ★ここを変更：home ではなく top（/）に戻す -->
+  <p class="hint"><a href="{% url 'top' %}">← トップにもどる</a></p>
+
+  <div class="row">
+    <div style="flex:1;">
+      <div class="card">
+        <h3>① お手本の写真をとる（最初だけ）</h3>
+        <p class="note">
+          ※お手本は先生が用意しておけばOK。すでに登録されているなら、この操作はいりません。
+        </p>
+        <p class="note">
+          （このページでは「お手本」はすでに選ばれています）
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>② 自分が書いた文字を写真でとる</h3>
+        <form method="post" enctype="multipart/form-data">
+          {% csrf_token %}
+          <input type="file" name="image" accept="image/*" capture="environment" required>
+          <button class="bigbtn primary" type="submit">写真を送る</button>
+        </form>
+        <p class="note">
+          ※できれば、紙が曲がらないように上からまっすぐ撮ってね。
+        </p>
+      </div>
+
+      {% if latest_submission %}
+        <div class="card">
+          <h3>③ かさねて、位置をあわせる</h3>
+
+          <div id="app"
+               data-has-sub="1"
+               data-sample-url="{{ sample.image.url }}"
+               data-sub-url="{{ latest_submission.image.url }}"
+               data-submission-id="{{ latest_submission.id }}">
+          </div>
+
+          <canvas id="cv" width="700" height="900"></canvas>
+          <p class="note">ドラッグで動かせるよ。</p>
+        </div>
+      {% else %}
+        <div id="app" data-has-sub="0"></div>
+      {% endif %}
+    </div>
+
+    {% if latest_submission %}
+    <div class="controls">
+      <div class="card">
+        <h3>調整</h3>
+
+        <label>拡大/縮小
+          <span>
+            <input id="scale" type="range" min="0.5" max="1.8" step="0.01" value="1.0">
+            <span id="scaleVal">1.00</span>
+          </span>
+        </label>
+
+        <label>回転(度)
+          <span>
+            <input id="rot" type="range" min="-30" max="30" step="0.1" value="0">
+            <span id="rotVal">0.0</span>
+          </span>
+        </label>
+
+        <label>透明度
+          <span>
+            <input id="alpha" type="range" min="0.1" max="0.9" step="0.05" value="0.5">
+            <span id="alphaVal">0.50</span>
+          </span>
+        </label>
+
+        <button id="btnScore" class="bigbtn" type="button">この位置で採点する</button>
+        <p id="msg"></p>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+<script>
+function getCookie(name) {
+  const value = `; ${document.cookie}`;
+  const parts = value.split(`; ${name}=`);
+  if (parts.length === 2) return parts.pop().split(';').shift();
+  return null;
+}
+
+(function() {
+  const app = document.getElementById("app");
+  if (!app) return;
+
+  const hasSub = app.dataset.hasSub === "1";
+  if (!hasSub) return;
+
+  const sampleUrl = app.dataset.sampleUrl;
+  const subUrl = app.dataset.subUrl;
+  const submissionId = app.dataset.submissionId;
+
+  const csrfToken = getCookie("csrftoken");
+
+  const canvas = document.getElementById("cv");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+
+  const imgSample = new Image();
+  const imgSub = new Image();
+  imgSample.src = sampleUrl;
+  imgSub.src = subUrl;
+
+  let state = {
+    tx: 0, ty: 0,
+    scale: 1.0,
+    rotate: 0,
+    alpha: 0.5,
+    dragging: false,
+    lastX: 0, lastY: 0,
+  };
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.globalAlpha = 1.0;
+    ctx.drawImage(imgSample, 0, 0, canvas.width, canvas.height);
+
+    ctx.save();
+    ctx.globalAlpha = state.alpha;
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+
+    ctx.translate(cx + state.tx, cy + state.ty);
+    ctx.rotate(state.rotate * Math.PI / 180);
+    ctx.scale(state.scale, state.scale);
+    ctx.translate(-cx, -cy);
+
+    ctx.drawImage(imgSub, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+
+    ctx.globalAlpha = 1.0;
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillText("ドラッグで移動 / 右のバーで回転・拡大縮小", 12, 20);
+  }
+
+  function ready() { draw(); }
+  imgSample.onload = () => { if (imgSub.complete) ready(); };
+  imgSub.onload = () => { if (imgSample.complete) ready(); };
+
+  canvas.addEventListener("mousedown", (e) => {
+    state.dragging = true;
+    state.lastX = e.offsetX;
+    state.lastY = e.offsetY;
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    if (!state.dragging) return;
+    const dx = e.offsetX - state.lastX;
+    const dy = e.offsetY - state.lastY;
+    state.tx += dx;
+    state.ty += dy;
+    state.lastX = e.offsetX;
+    state.lastY = e.offsetY;
+    draw();
+  });
+
+  window.addEventListener("mouseup", () => state.dragging = false);
+
+  const scaleEl = document.getElementById("scale");
+  const rotEl = document.getElementById("rot");
+  const alphaEl = document.getElementById("alpha");
+  const scaleVal = document.getElementById("scaleVal");
+  const rotVal = document.getElementById("rotVal");
+  const alphaVal = document.getElementById("alphaVal");
+
+  if (scaleEl) scaleEl.addEventListener("input", () => {
+    state.scale = parseFloat(scaleEl.value);
+    if (scaleVal) scaleVal.textContent = state.scale.toFixed(2);
+    draw();
+  });
+
+  if (rotEl) rotEl.addEventListener("input", () => {
+    state.rotate = parseFloat(rotEl.value);
+    if (rotVal) rotVal.textContent = state.rotate.toFixed(1);
+    draw();
+  });
+
+  if (alphaEl) alphaEl.addEventListener("input", () => {
+    state.alpha = parseFloat(alphaEl.value);
+    if (alphaVal) alphaVal.textContent = state.alpha.toFixed(2);
+    draw();
+  });
+
+  const btn = document.getElementById("btnScore");
+  const msg = document.getElementById("msg");
+
+  if (btn) btn.addEventListener("click", async () => {
+    if (!csrfToken) {
+      if (msg) msg.textContent = "エラー：ページを更新してね（F5）";
+      return;
+    }
+    if (msg) msg.textContent = "採点中...";
+
+    const res = await fetch(`/score/${submissionId}/`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken
+      },
+      body: JSON.stringify({
+        tx: state.tx,
+        ty: state.ty,
+        scale: state.scale,
+        rotate: state.rotate
+      })
+    });
+
+    if (!res.ok) {
+      const t = await res.text();
+      if (msg) msg.textContent = `エラー：採点できませんでした（${res.status}）`;
+      console.log(t);
+      return;
+    }
+
+    const data = await res.json();
+    if (msg) msg.textContent = `スコア：${data.score}`;
+    window.location.href = data.redirect;
+  });
+})();
+</script>
+
+</body>
+</html>

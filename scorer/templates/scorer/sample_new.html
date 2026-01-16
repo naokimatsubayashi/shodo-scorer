@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>お手本の写真をとる</title>
+  <style>
+    body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; margin:0; background:#f7f7f7; }
+    header { padding:16px; background:white; border-bottom:1px solid #ddd; }
+    h1 { margin:0; font-size:22px; }
+    .wrap { padding:16px; }
+    .card { background:white; border:2px solid #ddd; border-radius:14px; padding:14px; max-width:520px; margin: 10px auto; }
+    label { display:block; margin-top:12px; font-weight:700; }
+    input[type="text"] { width:100%; font-size:18px; padding:10px; border-radius:10px; border:1px solid #bbb; }
+    input[type="file"] { width:100%; font-size:16px; padding:8px; }
+    .btn { width:100%; margin-top:16px; padding:14px; font-size:20px; border-radius:14px; border:none; background:#ffcc00; cursor:pointer; }
+    .note { color:#666; font-size:14px; margin-top:8px; }
+    .err { background:#ffe6e6; border:1px solid #ff8080; padding:10px; border-radius:10px; color:#b00000; margin-bottom:10px; }
+    a { display:inline-block; margin-top:10px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📸 お手本の写真をとる（先生用）</h1>
+</header>
+
+<div class="wrap">
+  <div class="card">
+
+    {% if error %}
+      <div class="err">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+
+      <label>お手本の名前（例：小3 人形立）</label>
+      <input type="text" name="title" required>
+
+      <label>お手本の写真</label>
+      <input type="file" name="image" accept="image/*" capture="environment" required>
+
+      <button class="btn" type="submit">保存する</button>
+
+      <div class="note">
+        ※できれば、紙が曲がらないように上からまっすぐ撮ってください。
+      </div>
+    </form>
+
+    <a href="/">← トップにもどる</a>
+  </div>
+</div>
+
+</body>
+</html>

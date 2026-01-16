@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>しょどうAIさいてん</title>
+  {% load static %}
+  <style>
+    body {
+      font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif;
+      background: #ffffff;
+      margin: 0;
+      padding: 0;
+      text-align: center;
+    }
+    .wrap {
+      max-width: 520px;
+      margin: 0 auto;
+      padding: 24px 16px 40px;
+    }
+    .logo {
+      max-width: 100%;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 30px;
+      margin: 10px 0 24px;
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 22px;
+      font-size: 22px;
+      font-weight: bold;
+      border-radius: 20px;
+      text-decoration: none;
+      color: #000;
+      margin-bottom: 18px;
+    }
+    .btn-sample {
+      background: #ffd400;
+    }
+    .btn-submit {
+      background: #4caf50;
+      color: #fff;
+    }
+    .note {
+      font-size: 14px;
+      color: #666;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- ロゴ -->
+  <img src="{% static 'scorer/logo.jpg' %}" alt="ロゴ" class="logo">
+
+  <!-- タイトル -->
+  <h1>しょどうAIさいてん</h1>
+
+  <!-- ボタン -->
+  <a class="btn btn-sample" href="{% url 'sample_new' %}">
+    📸 お手本の写真をとる
+  </a>
+
+  <a class="btn btn-submit" href="{% url 'sample_select' %}">
+    ✏️ 自分の書いた作品を<br>写真でとって採点する
+  </a>
+
+  <div class="note">
+    ※ お手本の登録は先生が行ってください
+  </div>
+
+</div>
+
+</body>
+</html>

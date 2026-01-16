@@ -1,0 +1,19 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    # 入口
+    path("", views.top, name="top"),
+
+    # 先生 / 子ども
+    path("sample/new/", views.sample_new, name="sample_new"),
+    path("sample/select/", views.sample_select, name="sample_select"),
+
+    # （任意）旧home画面（残しておくと便利）
+    path("home/", views.home, name="home"),
+
+    # 採点フロー
+    path("submit/<int:sample_id>/", views.submit, name="submit"),
+    path("score/<int:submission_id>/", views.score, name="score"),
+    path("result/<int:submission_id>/", views.result, name="result"),
+]

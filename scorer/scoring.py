@@ -1,0 +1,83 @@
+import numpy as np
+import cv2
+
+
+def _read_image(path: str):
+    data = np.fromfile(path, dtype=np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError(f"Failed to read image: {path}")
+    return img
+
+
+def _to_binary(img_bgr):
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    gray = cv2.GaussianBlur(gray, (5, 5), 0)
+    _, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    bw_inv = 255 - bw  # 文字を白(255)に
+    return bw_inv
+
+
+def _apply_transform(img_bgr, out_w, out_h, tx, ty, scale, rotate_deg):
+    h, w = img_bgr.shape[:2]
+    cx, cy = w / 2, h / 2
+
+    M = cv2.getRotationMatrix2D((cx, cy), rotate_deg, scale)
+    M[0, 2] += tx
+    M[1, 2] += ty
+
+    aligned = cv2.warpAffine(
+        img_bgr, M, (out_w, out_h),
+        flags=cv2.INTER_LINEAR,
+        borderValue=(255, 255, 255)
+    )
+    return aligned
+
+
+def score_overlap(sample_path: str, submission_path: str, tx: float, ty: float, scale: float, rotate: float):
+    """
+    小学生向けに「やさしめ採点」:
+    1) 二値画像を少し膨張させて（dilate）ちょいズレOKにする
+    2) 点数カーブを甘くする: score = 100*(f1**0.6)
+    """
+    sample = _read_image(sample_path)
+    sub = _read_image(submission_path)
+
+    out_h, out_w = sample.shape[:2]
+
+    sub_resized = cv2.resize(sub, (out_w, out_h), interpolation=cv2.INTER_AREA)
+    aligned = _apply_transform(sub_resized, out_w, out_h, tx, ty, scale, rotate)
+
+    s_bw = _to_binary(sample)
+    a_bw = _to_binary(aligned)
+
+    # 文字=1
+    s = (s_bw > 0).astype(np.uint8)
+    a = (a_bw > 0).astype(np.uint8)
+
+    # ✅ 許容を入れる（小さなズレ・線幅差を吸収）
+    kernel = np.ones((3, 3), np.uint8)
+    s2 = cv2.dilate(s, kernel, iterations=1)
+    a2 = cv2.dilate(a, kernel, iterations=1)
+
+    tp = int(np.sum((s2 == 1) & (a2 == 1)))
+    fp = int(np.sum((s2 == 0) & (a2 == 1)))
+    fn = int(np.sum((s2 == 1) & (a2 == 0)))
+
+    precision = tp / (tp + fp + 1e-9)
+    recall = tp / (tp + fn + 1e-9)
+    f1 = 2 * precision * recall / (precision + recall + 1e-9)
+
+    # ✅ カーブで甘くする（0.6は「結構やさしい」）
+    adjusted = 100.0 * (f1 ** 0.6)
+
+    score = float(round(adjusted, 1))
+    detail = {
+        "tp": tp, "fp": fp, "fn": fn,
+        "precision": float(round(precision, 4)),
+        "recall": float(round(recall, 4)),
+        "f1": float(round(f1, 4)),
+        "score_adjusted": score,
+        "note": "lenient: dilate(3x3,1) + score=100*(f1^0.6)"
+    }
+    return score, detail

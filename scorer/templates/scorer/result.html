@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>採点結果</title>
+  <style>
+    body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; line-height:1.6; }
+
+    .score-box {
+      margin: 20px 0 18px 0;
+      padding: 20px;
+      border: 3px solid #e60000;
+      background: #fff5f5;
+      text-align: center;
+    }
+    .score-label { font-size: 20px; color:#666; }
+    .score-value { font-size: 72px; font-weight:700; color:#e60000; margin:10px 0; }
+    .score-unit { font-size: 28px; color:#e60000; margin-left: 8px; }
+
+    .rank {
+      display:inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 18px;
+      color: white;
+      margin-top: 8px;
+    }
+    .rank-s { background: #c8a200; } /* 金 */
+    .rank-a { background: #1f8f3a; } /* 緑 */
+    .rank-b { background: #1e5bd7; } /* 青 */
+    .rank-c { background: #ff7a00; } /* オレンジ */
+    .rank-d { background: #666666; } /* 灰 */
+
+    .comment {
+      margin: 10px 0 20px 0;
+      padding: 14px;
+      background: #f7f7f7;
+      border-left: 6px solid #333;
+      font-size: 18px;
+    }
+
+    h1 { font-size: 32px; }
+    h3 { margin-top: 30px; font-size: 22px; }
+    img { max-width: 480px; border: 1px solid #ccc; margin-bottom: 20px; }
+    .detail { background:#f7f7f7; padding:10px; font-size:14px; }
+    .back { margin-top: 30px; font-size: 18px; }
+  </style>
+</head>
+<body>
+
+  <h1>採点結果</h1>
+
+  <div class="score-box">
+    {% if sub.score is not None %}
+      <div class="score-label">あなたの点数</div>
+      <div>
+        <span class="score-value">{{ sub.score|floatformat:1 }}</span>
+        <span class="score-unit">点</span>
+      </div>
+
+      {% if rank == "S" %}
+        <div class="rank rank-s">ランク：S</div>
+      {% elif rank == "A" %}
+        <div class="rank rank-a">ランク：A</div>
+      {% elif rank == "B" %}
+        <div class="rank rank-b">ランク：B</div>
+      {% elif rank == "C" %}
+        <div class="rank rank-c">ランク：C</div>
+      {% else %}
+        <div class="rank rank-d">ランク：D</div>
+      {% endif %}
+
+    {% else %}
+      <p>まだ採点されていません。</p>
+    {% endif %}
+  </div>
+
+  <div class="comment">
+    <strong>コメント：</strong> {{ comment }}
+  </div>
+
+  <h3>採点の内訳（参考）</h3>
+  {% if sub.detail_json %}
+    <pre class="detail">{{ sub.detail_json|safe }}</pre>
+  {% else %}
+    <pre class="detail">(no detail)</pre>
+  {% endif %}
+
+  <h3>画像比較</h3>
+
+  <p><strong>お手本</strong></p>
+  <img src="{{ sub.sample.image.url }}">
+
+  <p><strong>提出作品</strong></p>
+  <img src="{{ sub.image.url }}">
+
+  <div class="back">
+    <a href="{% url 'submit' sub.sample.id %}">← もう一度位置を調整して採点する</a>
+  </div>
+
+</body>
+</html>

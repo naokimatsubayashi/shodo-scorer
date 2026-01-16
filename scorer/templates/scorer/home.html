@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>習字採点 MVP</title>
+</head>
+<body>
+  <h1>お手本一覧</h1>
+  <p>まず <a href="/admin/">/admin/</a> で Sample（お手本画像）を登録してください。</p>
+
+  <ul>
+    {% for s in samples %}
+      <li>
+        <a href="{% url 'submit' s.id %}">
+          {{ s.title|default:"(no title)" }} (id={{ s.id }})
+        </a>
+      </li>
+    {% empty %}
+      <li>お手本がありません。/admin/ から登録してください。</li>
+    {% endfor %}
+  </ul>
+</body>
+</html>
