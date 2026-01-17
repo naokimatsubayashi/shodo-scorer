@@ -1,3 +1,4 @@
+{% load static %}
 <!doctype html>
 <html>
 <head>
@@ -8,7 +9,7 @@
     h1 { font-size: 28px; margin-bottom: 6px; }
     .hint { color:#555; margin-top:0; }
     .row { display:flex; gap:24px; align-items:flex-start; }
-    canvas { border:1px solid #999; background:white; }
+    canvas { border:1px solid #999; background:white; touch-action: none; } /* ★重要：スマホでドラッグをJSに渡す */
     .controls { display:flex; flex-direction:column; gap:12px; min-width:320px; }
     label { display:flex; justify-content:space-between; gap:12px; align-items:center; }
     input[type="range"] { width:180px; }
@@ -25,6 +26,7 @@
       border-radius: 10px;
       border: 1px solid #999;
       cursor: pointer;
+      width: 100%;
     }
     .primary {
       background: #0b6cff;
@@ -32,6 +34,20 @@
       border: none;
     }
     .note { color:#666; font-size: 14px; }
+
+    /* 追加：カメラボタン */
+    .cameraBtn {
+      background: #f6c343;
+      color: #000;
+      border: none;
+      font-weight: 700;
+    }
+    .filename {
+      margin-top: 8px;
+      font-size: 14px;
+      color: #666;
+      word-break: break-all;
+    }
   </style>
 </head>
 <body>
@@ -56,8 +72,14 @@
         <h3>② 自分が書いた文字を写真でとる</h3>
         <form method="post" enctype="multipart/form-data">
           {% csrf_token %}
-          <input type="file" name="image" accept="image/*" capture="environment" required>
-          <button class="bigbtn primary" type="submit">写真を送る</button>
+
+          <!-- 元の input を隠して、自作ボタンで開く -->
+          <input id="imageInput" type="file" name="image" accept="image/*" capture="environment" required style="display:none;">
+
+          <button class="bigbtn cameraBtn" type="button" id="openCameraBtn">📷 カメラで写真を撮る</button>
+          <div class="filename" id="fileName"></div>
+
+          <button class="bigbtn primary" type="submit" style="margin-top:12px;">写真を送る</button>
         </form>
         <p class="note">
           ※できれば、紙が曲がらないように上からまっすぐ撮ってね。
@@ -117,6 +139,28 @@
   </div>
 
 <script>
+/* カメラボタン制御（ファイルinputの見た目を置き換える） */
+(function(){
+  const input = document.getElementById("imageInput");
+  const btn = document.getElementById("openCameraBtn");
+  const fileName = document.getElementById("fileName");
+  if (!input || !btn) return;
+
+  btn.addEventListener("click", function(){
+    input.click();
+  });
+
+  input.addEventListener("change", function(){
+    if (input.files && input.files.length > 0) {
+      fileName.textContent = "選択中: " + input.files[0].name;
+    } else {
+      fileName.textContent = "";
+    }
+  });
+})();
+</script>
+
+<script>
 function getCookie(name) {
   const value = `; ${document.cookie}`;
   const parts = value.split(`; ${name}=`);
@@ -153,6 +197,7 @@ function getCookie(name) {
     alpha: 0.5,
     dragging: false,
     lastX: 0, lastY: 0,
+    pointerId: null
   };
 
   function draw() {
@@ -186,24 +231,72 @@ function getCookie(name) {
   imgSample.onload = () => { if (imgSub.complete) ready(); };
   imgSub.onload = () => { if (imgSample.complete) ready(); };
 
-  canvas.addEventListener("mousedown", (e) => {
-    state.dragging = true;
-    state.lastX = e.offsetX;
-    state.lastY = e.offsetY;
-  });
+  function getPointFromEvent(ev) {
+    const rect = canvas.getBoundingClientRect();
+    let clientX, clientY;
 
-  canvas.addEventListener("mousemove", (e) => {
+    if (ev.touches && ev.touches.length) {
+      clientX = ev.touches[0].clientX;
+      clientY = ev.touches[0].clientY;
+    } else {
+      clientX = ev.clientX;
+      clientY = ev.clientY;
+    }
+
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top
+    };
+  }
+
+  function startDrag(ev) {
+    ev.preventDefault();
+    const p = getPointFromEvent(ev);
+    state.dragging = true;
+    state.lastX = p.x;
+    state.lastY = p.y;
+
+    if (ev.pointerId != null) {
+      state.pointerId = ev.pointerId;
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    }
+  }
+
+  function moveDrag(ev) {
     if (!state.dragging) return;
-    const dx = e.offsetX - state.lastX;
-    const dy = e.offsetY - state.lastY;
+    ev.preventDefault();
+    const p = getPointFromEvent(ev);
+    const dx = p.x - state.lastX;
+    const dy = p.y - state.lastY;
     state.tx += dx;
     state.ty += dy;
-    state.lastX = e.offsetX;
-    state.lastY = e.offsetY;
+    state.lastX = p.x;
+    state.lastY = p.y;
     draw();
-  });
+  }
 
-  window.addEventListener("mouseup", () => state.dragging = false);
+  function endDrag(ev) {
+    if (!state.dragging) return;
+    ev.preventDefault();
+    state.dragging = false;
+
+    if (state.pointerId != null) {
+      try { canvas.releasePointerCapture(state.pointerId); } catch (e) {}
+      state.pointerId = null;
+    }
+  }
+
+  // ★本命：Pointer Events（PC/スマホ両対応）
+  canvas.addEventListener("pointerdown", startDrag, { passive: false });
+  canvas.addEventListener("pointermove", moveDrag, { passive: false });
+  canvas.addEventListener("pointerup", endDrag, { passive: false });
+  canvas.addEventListener("pointercancel", endDrag, { passive: false });
+  canvas.addEventListener("pointerleave", endDrag, { passive: false });
+
+  // ★フォールバック（古い端末向け）
+  canvas.addEventListener("touchstart", startDrag, { passive: false });
+  canvas.addEventListener("touchmove", moveDrag, { passive: false });
+  canvas.addEventListener("touchend", endDrag, { passive: false });
 
   const scaleEl = document.getElementById("scale");
   const rotEl = document.getElementById("rot");
@@ -267,6 +360,9 @@ function getCookie(name) {
   });
 })();
 </script>
+
+<!-- 追加：スマホでドラッグが効かない時の補助パッチ -->
+<script src="{% static 'scorer/js/touch_drag_patch.js' %}"></script>
 
 </body>
 </html>
