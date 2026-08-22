@@ -1,9 +1,20 @@
 from django.urls import path
+from django.views.generic import TemplateView
 from . import views
 
 urlpatterns = [
     # 入口
     path("", views.top, name="top"),
+
+    # PWA用 Service Worker
+    path(
+        "service-worker.js",
+        TemplateView.as_view(
+            template_name="scorer/service-worker.js",
+            content_type="application/javascript",
+        ),
+        name="service_worker",
+    ),
 
     # 先生 / 子ども
     path("sample/new/", views.sample_new, name="sample_new"),

@@ -2,8 +2,23 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+
+  <!-- スマホ表示用 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <title>しょどうAIさいてん</title>
+
   {% load static %}
+
+  <!-- PWA設定 -->
+  <link rel="manifest" href="{% static 'scorer/manifest.json' %}">
+  <meta name="theme-color" content="#4caf50">
+
+  <!-- iPhoneでホーム画面追加したときの設定 -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="しょどうAI">
+
   <style>
     body {
       font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif;
@@ -12,22 +27,27 @@
       padding: 0;
       text-align: center;
     }
+
     .wrap {
       max-width: 520px;
       margin: 0 auto;
       padding: 24px 16px 40px;
     }
+
     .logo {
       max-width: 100%;
       margin-bottom: 16px;
     }
+
     h1 {
       font-size: 30px;
       margin: 10px 0 24px;
     }
+
     .btn {
       display: block;
       width: 100%;
+      box-sizing: border-box;
       padding: 22px;
       font-size: 22px;
       font-weight: bold;
@@ -36,13 +56,16 @@
       color: #000;
       margin-bottom: 18px;
     }
+
     .btn-sample {
       background: #ffd400;
     }
+
     .btn-submit {
       background: #4caf50;
       color: #fff;
     }
+
     .note {
       font-size: 14px;
       color: #666;
@@ -50,23 +73,36 @@
     }
   </style>
 </head>
+
 <body>
 
 <div class="wrap">
 
   <!-- ロゴ -->
-  <img src="{% static 'scorer/logo.jpg' %}" alt="ロゴ" class="logo">
+  <img
+    src="{% static 'scorer/logo.jpg' %}"
+    alt="ロゴ"
+    class="logo"
+  >
 
   <!-- タイトル -->
   <h1>しょどうAIさいてん</h1>
 
-  <!-- ボタン -->
-  <a class="btn btn-sample" href="{% url 'sample_new' %}">
+  <!-- お手本登録 -->
+  <a
+    class="btn btn-sample"
+    href="{% url 'sample_new' %}"
+  >
     📸 お手本の写真をとる
   </a>
 
-  <a class="btn btn-submit" href="{% url 'sample_select' %}">
-    ✏️ 自分の書いた作品を<br>写真でとって採点する
+  <!-- 作品採点 -->
+  <a
+    class="btn btn-submit"
+    href="{% url 'sample_select' %}"
+  >
+    ✏️ 自分の書いた作品を<br>
+    写真でとって採点する
   </a>
 
   <div class="note">
@@ -74,6 +110,30 @@
   </div>
 
 </div>
+
+<!-- Service Worker登録 -->
+<script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+
+      navigator.serviceWorker
+        .register("/service-worker.js")
+        .then(function (registration) {
+          console.log(
+            "Service Worker registered:",
+            registration.scope
+          );
+        })
+        .catch(function (error) {
+          console.error(
+            "Service Worker registration failed:",
+            error
+          );
+        });
+
+    });
+  }
+</script>
 
 </body>
 </html>
