@@ -1,8 +1,9 @@
 <!doctype html>
-<html>
+<html lang="ja">
 <head>
   <meta charset="utf-8">
-  <title>採点結果</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ writing_type_label }}の採点結果</title>
   <style>
     body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; line-height:1.6; }
 
@@ -16,6 +17,7 @@
     .score-label { font-size: 20px; color:#666; }
     .score-value { font-size: 72px; font-weight:700; color:#e60000; margin:10px 0; }
     .score-unit { font-size: 28px; color:#e60000; margin-left: 8px; }
+    .score-max { color:#666; margin:0; }
 
     .rank {
       display:inline-block;
@@ -42,14 +44,17 @@
 
     h1 { font-size: 32px; }
     h3 { margin-top: 30px; font-size: 22px; }
-    img { max-width: 480px; border: 1px solid #ccc; margin-bottom: 20px; }
-    .detail { background:#f7f7f7; padding:10px; font-size:14px; }
+    img { max-width: min(480px, 100%); box-sizing:border-box; border:1px solid #ccc; margin-bottom:20px; }
+    .detail { background:#f7f7f7; padding:10px; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .score-detail { margin:0; }
+    .score-detail div { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid #ddd; }
+    .score-detail dd { margin:0; font-weight:bold; white-space:nowrap; }
     .back { margin-top: 30px; font-size: 18px; }
   </style>
 </head>
 <body>
 
-  <h1>採点結果</h1>
+  <h1>{{ writing_type_label }}の採点結果</h1>
 
   <div class="score-box">
     {% if sub.score is not None %}
@@ -58,6 +63,9 @@
         <span class="score-value">{{ sub.score|floatformat:1 }}</span>
         <span class="score-unit">点</span>
       </div>
+      {% if sub.sample.writing_type == "pencil" %}
+        <p class="score-max">100点満点</p>
+      {% endif %}
 
       {% if rank == "S" %}
         <div class="rank rank-s">ランク：S</div>
@@ -80,20 +88,40 @@
     <strong>コメント：</strong> {{ comment }}
   </div>
 
-  <h3>採点の内訳（参考）</h3>
-  {% if sub.detail_json %}
-    <pre class="detail">{{ sub.detail_json|safe }}</pre>
+  {% if sub.sample.writing_type == "pencil" %}
+    {% if sub.detail_json and not sub.detail_json.line_detection_error %}
+      <h3>採点の内訳</h3>
+      <dl class="score-detail">
+        <div>
+          <dt>線の位置の近さ</dt>
+          <dd>{{ sub.detail_json.position_score|floatformat:1 }}点</dd>
+        </div>
+        <div>
+          <dt>お手本の線がそろっている</dt>
+          <dd>{{ sub.detail_json.missing_score|floatformat:1 }}点</dd>
+        </div>
+        <div>
+          <dt>余分な線の少なさ</dt>
+          <dd>{{ sub.detail_json.extra_score|floatformat:1 }}点</dd>
+        </div>
+      </dl>
+    {% endif %}
   {% else %}
-    <pre class="detail">(no detail)</pre>
+    <h3>採点の内訳（参考）</h3>
+    {% if sub.detail_json %}
+      <pre class="detail">{{ sub.detail_json }}</pre>
+    {% else %}
+      <pre class="detail">(no detail)</pre>
+    {% endif %}
   {% endif %}
 
   <h3>画像比較</h3>
 
   <p><strong>お手本</strong></p>
-  <img src="{{ sub.sample.image.url }}">
+  <img src="{{ sub.sample.image.url }}" alt="お手本の写真">
 
   <p><strong>提出作品</strong></p>
-  <img src="{{ sub.image.url }}">
+  <img src="{{ sub.image.url }}" alt="提出作品の写真">
 
   <div class="back">
     <a href="{% url 'submit' sub.sample.id %}">← もう一度位置を調整して採点する</a>

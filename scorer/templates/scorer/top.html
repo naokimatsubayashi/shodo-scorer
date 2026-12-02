@@ -57,13 +57,20 @@
       margin-bottom: 18px;
     }
 
-    .btn-sample {
-      background: #ffd400;
-    }
-
-    .btn-submit {
+    .btn-brush {
       background: #4caf50;
       color: #fff;
+    }
+
+    .btn-pencil {
+      background: #1976d2;
+      color: #fff;
+    }
+
+    .btn-sample {
+      background: #ffd400;
+      font-size: 18px;
+      padding: 16px;
     }
 
     .note {
@@ -88,25 +95,31 @@
   <!-- タイトル -->
   <h1>しょどうAIさいてん</h1>
 
+  <h2>どちらを採点しますか？</h2>
+  <a
+    class="btn btn-brush"
+    href="{% url 'sample_select' %}?mode=brush"
+  >
+    🖌️ 毛筆採点
+  </a>
+
+  <a
+    class="btn btn-pencil"
+    href="{% url 'sample_select' %}?mode=pencil"
+  >
+    ✏️ 硬筆採点
+  </a>
+
   <!-- お手本登録 -->
   <a
     class="btn btn-sample"
     href="{% url 'sample_new' %}"
   >
-    📸 お手本の写真をとる
-  </a>
-
-  <!-- 作品採点 -->
-  <a
-    class="btn btn-submit"
-    href="{% url 'sample_select' %}"
-  >
-    ✏️ 自分の書いた作品を<br>
-    写真でとって採点する
+    📸 先生用：お手本を登録する
   </a>
 
   <div class="note">
-    ※ お手本の登録は先生が行ってください
+    ※ お手本の登録は先生が行ってください。登録時に毛筆・硬筆を選べます。
   </div>
 
 </div>

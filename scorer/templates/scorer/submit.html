@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
-  <title>写真をとって採点</title>
+  <title>{{ writing_type_label }}採点</title>
 
   <style>
     body {
@@ -159,7 +159,7 @@
 
 <div class="page">
 
-  <h1>お手本：{{ sample.title|default:"(no title)" }}</h1>
+  <h1>{{ writing_type_label }}採点：{{ sample.title|default:"(no title)" }}</h1>
 
   <p class="hint">
     <a href="{% url 'top' %}">← トップにもどる</a>
@@ -242,6 +242,7 @@
       <div
         id="app"
         data-has-sub="1"
+        data-writing-type="{{ sample.writing_type }}"
         data-sample-url="{{ sample.image.url }}"
         data-sub-url="{{ latest_submission.image.url }}"
         data-submission-id="{{ latest_submission.id }}"
@@ -427,6 +428,7 @@ function getCookie(name) {
     app.dataset.hasSub === "1";
 
   if (!hasSub) return;
+  const isPencil = app.dataset.writingType === "pencil";
 
 
   const sampleUrl =
@@ -491,6 +493,7 @@ function getCookie(name) {
   ========================================= */
 
   function draw() {
+    if (!imgSample.naturalWidth || !imgSub.naturalWidth) return;
 
     ctx.clearRect(
       0,
@@ -595,6 +598,19 @@ function getCookie(name) {
 
 
   function ready() {
+    if (!imgSample.naturalWidth || !imgSub.naturalWidth) return;
+
+    if (isPencil) {
+      const { naturalWidth, naturalHeight } = imgSample;
+      const previewScale = Math.min(
+        1,
+        canvas.width / naturalWidth,
+        canvas.height / naturalHeight
+      );
+      canvas.width = Math.max(1, Math.round(naturalWidth * previewScale));
+      canvas.height = Math.max(1, Math.round(naturalHeight * previewScale));
+    }
+
     draw();
   }
 
@@ -1001,6 +1017,12 @@ function getCookie(name) {
     btn.addEventListener(
       "click",
       async function () {
+        if (isPencil && (!imgSample.naturalWidth || !imgSub.naturalWidth)) {
+          if (msg) {
+            msg.textContent = "写真が表示されてから、もう一度押してください。";
+          }
+          return;
+        }
 
 
         if (!csrfToken) {
@@ -1031,6 +1053,19 @@ function getCookie(name) {
 
         try {
 
+          const alignment = {
+            tx: state.tx,
+            ty: state.ty,
+            scale: state.scale,
+            rotate: state.rotate
+          };
+          if (isPencil) {
+            // Convert preview pixels and angles to the reference photo's OpenCV coordinates.
+            alignment.tx *= imgSample.naturalWidth / canvas.width;
+            alignment.ty *= imgSample.naturalHeight / canvas.height;
+            alignment.rotate = -alignment.rotate;
+          }
+
           const res =
             await fetch(
               `/score/${submissionId}/`,
@@ -1048,22 +1083,7 @@ function getCookie(name) {
 
                 },
 
-                body:
-                  JSON.stringify({
-
-                    tx:
-                      state.tx,
-
-                    ty:
-                      state.ty,
-
-                    scale:
-                      state.scale,
-
-                    rotate:
-                      state.rotate
-
-                  })
+                body: JSON.stringify(alignment)
 
               }
             );

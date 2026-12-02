@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>お手本の写真をとる</title>
   <style>
     body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; margin:0; background:#f7f7f7; }
@@ -10,7 +11,9 @@
     .wrap { padding:16px; }
     .card { background:white; border:2px solid #ddd; border-radius:14px; padding:14px; max-width:520px; margin: 10px auto; }
     label { display:block; margin-top:12px; font-weight:700; }
+    input, select { box-sizing:border-box; }
     input[type="text"] { width:100%; font-size:18px; padding:10px; border-radius:10px; border:1px solid #bbb; }
+    select { width:100%; font-size:18px; padding:10px; border-radius:10px; border:1px solid #bbb; }
     input[type="file"] { width:100%; font-size:16px; padding:8px; }
     .btn { width:100%; margin-top:16px; padding:14px; font-size:20px; border-radius:14px; border:none; background:#ffcc00; cursor:pointer; }
     .note { color:#666; font-size:14px; margin-top:8px; }
@@ -34,11 +37,17 @@
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
 
-      <label>お手本の名前（例：小3 人形立）</label>
-      <input type="text" name="title" required>
+      <label for="sampleTitle">お手本の名前（例 小3 人形立）</label>
+      <input id="sampleTitle" type="text" name="title" value="{{ title|default:'' }}" required>
 
-      <label>お手本の写真</label>
-      <input type="file" name="image" accept="image/*" capture="environment" required>
+      <label for="writingType">採点する文字の種類</label>
+      <select id="writingType" name="writing_type" required>
+        <option value="brush">毛筆</option>
+        <option value="pencil"{% if writing_type == "pencil" %} selected{% endif %}>硬筆</option>
+      </select>
+
+      <label for="sampleImage">お手本の写真</label>
+      <input id="sampleImage" type="file" name="image" accept="image/*" capture="environment" required>
 
       <button class="btn" type="submit">保存する</button>
 

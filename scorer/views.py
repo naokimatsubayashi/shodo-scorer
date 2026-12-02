@@ -2,10 +2,12 @@ import json
 
 from django.shortcuts import render, get_object_or_404, redirect
 from django.http import JsonResponse, HttpResponseBadRequest
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from .models import Sample, Submission
 from .scoring import score_overlap
+from .scoring_pencil import score_pencil
 
 
 # トップ画面（最初に表示される2択画面）
@@ -21,8 +23,17 @@ def home(request):
 
 # 子ども用：サムネ付きでお手本を選ぶ画面
 def sample_select(request):
-    samples = Sample.objects.order_by("-id")
-    return render(request, "scorer/sample_select.html", {"samples": samples})
+    writing_type = request.GET.get("mode", Sample.WritingType.BRUSH)
+    if writing_type not in Sample.WritingType.values:
+        return HttpResponseBadRequest("invalid writing type")
+
+    samples = Sample.objects.filter(writing_type=writing_type).order_by("-id")
+    writing_type_label = Sample.WritingType(writing_type).label
+    return render(request, "scorer/sample_select.html", {
+        "samples": samples,
+        "writing_type": writing_type,
+        "writing_type_label": writing_type_label,
+    })
 
 
 # 先生用：お手本登録（管理画面不要）
@@ -30,12 +41,24 @@ def sample_new(request):
     if request.method == "POST":
         title = request.POST.get("title", "").strip()
         image = request.FILES.get("image")
+        writing_type = request.POST.get("writing_type", Sample.WritingType.BRUSH)
+
+        if writing_type not in Sample.WritingType.values:
+            return HttpResponseBadRequest("invalid writing type")
 
         if title and image:
-            Sample.objects.create(title=title, image=image)
-            return redirect("sample_select")
+            Sample.objects.create(
+                title=title,
+                image=image,
+                writing_type=writing_type,
+            )
+            return redirect(
+                f"{reverse('sample_select')}?mode={writing_type}"
+            )
 
         return render(request, "scorer/sample_new.html", {
+            "title": title,
+            "writing_type": writing_type,
             "error": "タイトルと写真を入れてください。"
         })
 
@@ -58,6 +81,7 @@ def submit(request, sample_id: int):
     return render(request, "scorer/submit.html", {
         "sample": sample,
         "latest_submission": latest_submission,
+        "writing_type_label": sample.get_writing_type_display(),
     })
 
 
@@ -77,10 +101,18 @@ def score(request, submission_id: int):
 
     sub.tx, sub.ty, sub.scale, sub.rotate = tx, ty, scale, rotate
 
-    score_value, detail = score_overlap(
+    scoring_function = (
+        score_pencil
+        if sub.sample.writing_type == Sample.WritingType.PENCIL
+        else score_overlap
+    )
+    score_value, detail = scoring_function(
         sub.sample.image.path,
         sub.image.path,
-        tx=tx, ty=ty, scale=scale, rotate=rotate
+        tx=tx,
+        ty=ty,
+        scale=scale,
+        rotate=rotate,
     )
     sub.score = score_value
     sub.detail_json = detail
@@ -107,6 +139,11 @@ def _rank_from_score(score_value: float) -> str:
 
 
 def _comment_from_detail(score_value: float, detail: dict) -> str:
+    if detail.get("line_detection_error") == "sample":
+        return "お手本の線を読み取れませんでした。先生にお手本の写真を確認してもらってね。"
+    if detail.get("line_detection_error") == "submission":
+        return "作品の線を読み取れませんでした。写真と位置を確認して、もう一度試してね。"
+
     if score_value >= 90:
         base = "とても上手！お手本にかなり近いです。"
     elif score_value >= 80:
@@ -144,6 +181,7 @@ def result(request, submission_id: int):
 
     return render(request, "scorer/result.html", {
         "sub": sub,
+        "writing_type_label": sub.sample.get_writing_type_display(),
         "rank": rank,
         "comment": comment,
     })

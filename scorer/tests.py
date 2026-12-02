@@ -1,3 +1,202 @@
-from django.test import TestCase
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-# Create your tests here.
+import cv2
+import numpy as np
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import reverse
+
+from .models import Sample, Submission
+from .scoring import score_overlap
+from .scoring_pencil import score_pencil
+
+
+class PencilScoringTests(SimpleTestCase):
+    def setUp(self):
+        self.temp_dir = TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.sample_path = Path(self.temp_dir.name) / "sample.png"
+        self.submission_path = Path(self.temp_dir.name) / "submission.png"
+
+        self.sample = np.full((256, 256, 3), 255, dtype=np.uint8)
+        cv2.line(self.sample, (70, 35), (70, 220), (0, 0, 0), 3)
+        cv2.line(self.sample, (70, 120), (180, 120), (0, 0, 0), 3)
+        self._write_image(self.sample_path, self.sample)
+
+    def _write_image(self, path, image):
+        success, encoded = cv2.imencode(".png", image)
+        self.assertTrue(success)
+        encoded.tofile(str(path))
+
+    def _score(self, tx=0, submission=None, scale=1):
+        if submission is None:
+            submission = self.sample
+        self._write_image(self.submission_path, submission)
+        return score_pencil(
+            str(self.sample_path),
+            str(self.submission_path),
+            tx=tx,
+            ty=0,
+            scale=scale,
+            rotate=0,
+        )
+
+    def test_exact_match_scores_100(self):
+        score, detail = self._score()
+
+        self.assertEqual(score, 100.0)
+        self.assertEqual(detail["missing_score"], 100.0)
+        self.assertEqual(detail["extra_score"], 100.0)
+
+    def test_small_offset_scores_higher_than_large_offset(self):
+        small_offset_score, _ = self._score(tx=2)
+        large_offset_score, _ = self._score(tx=30)
+
+        self.assertGreater(small_offset_score, large_offset_score)
+        self.assertGreaterEqual(small_offset_score, 90.0)
+
+    def test_missing_and_extra_strokes_are_reported_separately(self):
+        missing = np.full_like(self.sample, 255)
+        cv2.line(missing, (70, 35), (70, 220), (0, 0, 0), 3)
+        extra = self.sample.copy()
+        cv2.line(extra, (205, 35), (205, 220), (0, 0, 0), 3)
+
+        missing_total, missing_detail = self._score(submission=missing)
+        extra_total, extra_detail = self._score(submission=extra)
+
+        self.assertLess(missing_total, 100.0)
+        self.assertLess(missing_detail["missing_score"], 100.0)
+        self.assertEqual(missing_detail["extra_score"], 100.0)
+        self.assertLess(extra_total, 100.0)
+        self.assertEqual(extra_detail["missing_score"], 100.0)
+        self.assertLess(extra_detail["extra_score"], 100.0)
+
+    def test_faint_single_pixel_line_on_shaded_paper(self):
+        shade = np.linspace(200, 245, 256, dtype=np.uint8)
+        paper = np.broadcast_to(shade[None, :, None], self.sample.shape).copy()
+        writing = paper.copy()
+        writing[35:221, 70, :] -= 15
+        self._write_image(self.sample_path, writing)
+
+        score, detail = self._score(tx=2, submission=writing)
+
+        self.assertGreaterEqual(score, 95.0)
+        self.assertEqual(detail["reference_writing_size_px"], 186)
+
+    def test_translating_blank_gray_paper_does_not_create_a_line(self):
+        score, detail = self._score(tx=40, submission=np.full_like(self.sample, 185))
+
+        self.assertEqual(score, 0.0)
+        self.assertEqual(detail["line_detection_error"], "submission")
+
+    def test_shrinking_keeps_thin_strokes_between_pixels(self):
+        reference = np.full_like(self.sample, 255)
+        submission = reference.copy()
+        cv2.line(reference, (88, 78), (88, 178), (210, 210, 210), 1)
+        cv2.line(submission, (49, 28), (49, 228), (210, 210, 210), 1)
+        self._write_image(self.sample_path, reference)
+
+        score, detail = self._score(submission=submission, scale=0.5)
+
+        self.assertIsNone(detail["line_detection_error"])
+        self.assertGreaterEqual(score, 95.0)
+
+    def test_proportional_offsets_are_consistent_for_large_photos(self):
+        regular_score, _ = self._score(tx=10)
+        enlarged = cv2.resize(self.sample, (2048, 2048), interpolation=cv2.INTER_NEAREST)
+        self._write_image(self.sample_path, enlarged)
+        enlarged_score, _ = self._score(tx=80, submission=enlarged)
+
+        self.assertAlmostEqual(regular_score, enlarged_score, delta=2.0)
+
+
+@override_settings(DEBUG=True, SECURE_SSL_REDIRECT=False)
+class WritingModeTests(TestCase):
+    def setUp(self):
+        media_dir = TemporaryDirectory()
+        self.addCleanup(media_dir.cleanup)
+        self.enterContext(self.settings(MEDIA_ROOT=media_dir.name))
+        writing = np.full((160, 192, 3), 255, dtype=np.uint8)
+        cv2.line(writing, (44, 25), (44, 135), (0, 0, 0), 3)
+        cv2.line(writing, (44, 70), (140, 70), (0, 0, 0), 3)
+        _, encoded = cv2.imencode(".png", writing)
+        self.photo = encoded.tobytes()
+
+    def _photo_upload(self):
+        return SimpleUploadedFile("writing.png", self.photo, content_type="image/png")
+
+    def _submit_photo(self, sample):
+        submit_url = reverse("submit", args=[sample.pk])
+        response = self.client.post(submit_url, {"image": self._photo_upload()})
+        self.assertRedirects(response, submit_url)
+        return sample.submissions.get()
+
+    def test_top_and_sample_lists_offer_both_modes(self):
+        brush = Sample.objects.create(title="Brush reference", image="samples/brush.png")
+        pencil = Sample.objects.create(
+            title="Pencil reference",
+            image="samples/pencil.png",
+            writing_type=Sample.WritingType.PENCIL,
+        )
+        select_url = reverse("sample_select")
+
+        top = self.client.get(reverse("top"))
+        self.assertContains(top, f"{select_url}?mode=brush")
+        self.assertContains(top, f"{select_url}?mode=pencil")
+        self.assertQuerySetEqual(self.client.get(select_url).context["samples"], [brush])
+        self.assertQuerySetEqual(
+            self.client.get(select_url, {"mode": "pencil"}).context["samples"],
+            [pencil],
+        )
+
+    def test_pencil_registration_through_result(self):
+        response = self.client.post(reverse("sample_new"), {
+            "title": "Pencil reference",
+            "writing_type": "pencil",
+            "image": self._photo_upload(),
+        })
+        self.assertRedirects(response, f"{reverse('sample_select')}?mode=pencil")
+        sample = Sample.objects.get(title="Pencil reference")
+        self.assertEqual(sample.writing_type, Sample.WritingType.PENCIL)
+        submission = self._submit_photo(sample)
+
+        response = self.client.post(
+            reverse("score", args=[submission.pk]),
+            {"tx": 0, "ty": 0, "scale": 1, "rotate": 0},
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["score"], 100.0)
+        self.assertEqual(data["detail"]["position_score"], 100.0)
+        self.assertEqual(Submission.objects.get(pk=submission.pk).score, 100.0)
+        result = self.client.get(data["redirect"])
+        self.assertContains(result, "硬筆の採点結果")
+        self.assertContains(result, "100点満点")
+        self.assertContains(result, "余分な線の少なさ")
+
+    def test_brush_still_passes_alignment_to_the_overlap_score(self):
+        response = self.client.post(reverse("sample_new"), {
+            "title": "Brush reference",
+            "image": self._photo_upload(),
+        })
+        self.assertRedirects(response, f"{reverse('sample_select')}?mode=brush")
+        sample = Sample.objects.get(title="Brush reference")
+        self.assertEqual(sample.writing_type, Sample.WritingType.BRUSH)
+        submission = self._submit_photo(sample)
+        alignment = {"tx": 7.0, "ty": -9.0, "scale": 1.08, "rotate": -6.0}
+        expected_score, expected_detail = score_overlap(sample.image.path, submission.image.path, **alignment)
+
+        response = self.client.post(
+            reverse("score", args=[submission.pk]),
+            alignment,
+            content_type="application/json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["score"], expected_score)
+        self.assertEqual(response.json()["detail"], expected_detail)
+        result = self.client.get(response.json()["redirect"])
+        self.assertContains(result, "毛筆の採点結果")

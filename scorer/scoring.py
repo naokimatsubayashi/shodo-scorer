@@ -18,8 +18,8 @@ def _to_binary(img_bgr):
     return bw_inv
 
 
-def _apply_transform(img_bgr, out_w, out_h, tx, ty, scale, rotate_deg):
-    h, w = img_bgr.shape[:2]
+def _apply_transform(img, out_w, out_h, tx, ty, scale, rotate_deg, *, border_value=(255, 255, 255)):
+    h, w = img.shape[:2]
     cx, cy = w / 2, h / 2
 
     M = cv2.getRotationMatrix2D((cx, cy), rotate_deg, scale)
@@ -27,11 +27,55 @@ def _apply_transform(img_bgr, out_w, out_h, tx, ty, scale, rotate_deg):
     M[1, 2] += ty
 
     aligned = cv2.warpAffine(
-        img_bgr, M, (out_w, out_h),
+        img, M, (out_w, out_h),
         flags=cv2.INTER_LINEAR,
-        borderValue=(255, 255, 255)
+        borderValue=border_value
     )
     return aligned
+
+
+def load_comparison_images(sample_path: str, submission_path: str, *, max_side: int | None = None):
+    """Load both photos at the reference size and report any downscaling ratios."""
+    sample = _read_image(sample_path)
+    original_h, original_w = sample.shape[:2]
+    out_h, out_w = original_h, original_w
+    if max_side is not None and max(out_h, out_w) > max_side:
+        ratio = max_side / max(out_h, out_w)
+        out_w = max(1, round(out_w * ratio))
+        out_h = max(1, round(out_h * ratio))
+        sample = cv2.resize(sample, (out_w, out_h), interpolation=cv2.INTER_AREA)
+
+    submission = _read_image(submission_path)
+
+    submission_resized = cv2.resize(
+        submission,
+        (out_w, out_h),
+        interpolation=cv2.INTER_AREA,
+    )
+    return sample, submission_resized, (out_w / original_w, out_h / original_h)
+
+
+def prepare_aligned_images(
+    sample_path: str,
+    submission_path: str,
+    tx: float,
+    ty: float,
+    scale: float,
+    rotate: float,
+):
+    """Load both images and apply the existing manual alignment to the submission."""
+    sample, submission_resized, _ = load_comparison_images(sample_path, submission_path)
+    out_h, out_w = sample.shape[:2]
+    aligned = _apply_transform(
+        submission_resized,
+        out_w,
+        out_h,
+        tx,
+        ty,
+        scale,
+        rotate,
+    )
+    return sample, aligned
 
 
 def score_overlap(sample_path: str, submission_path: str, tx: float, ty: float, scale: float, rotate: float):
@@ -40,13 +84,14 @@ def score_overlap(sample_path: str, submission_path: str, tx: float, ty: float, 
     1) 二値画像を少し膨張させて（dilate）ちょいズレOKにする
     2) 点数カーブを甘くする: score = 100*(f1**0.6)
     """
-    sample = _read_image(sample_path)
-    sub = _read_image(submission_path)
-
-    out_h, out_w = sample.shape[:2]
-
-    sub_resized = cv2.resize(sub, (out_w, out_h), interpolation=cv2.INTER_AREA)
-    aligned = _apply_transform(sub_resized, out_w, out_h, tx, ty, scale, rotate)
+    sample, aligned = prepare_aligned_images(
+        sample_path,
+        submission_path,
+        tx,
+        ty,
+        scale,
+        rotate,
+    )
 
     s_bw = _to_binary(sample)
     a_bw = _to_binary(aligned)

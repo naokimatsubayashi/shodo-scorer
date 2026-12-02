@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>お手本をえらぶ</title>
   <style>
     body { font-family: "Hiragino Kaku Gothic ProN","Meiryo",sans-serif; margin:0; background:#f7f7f7; }
@@ -10,7 +11,7 @@
     .wrap { padding: 16px; }
     .grid {
       display:grid;
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
       gap: 14px;
     }
     .card {
@@ -38,12 +39,12 @@
     .btn {
       display:block;
       width:100%;
+      box-sizing:border-box;
       padding:12px;
       font-size:18px;
-      border:none;
       background:#4caf50;
       color:white;
-      cursor:pointer;
+      text-align:center;
     }
     .back {
       margin-top: 10px;
@@ -61,7 +62,7 @@
 <body>
 
 <header>
-  <h1>お手本をえらんでね</h1>
+  <h1>{{ writing_type_label }}のお手本をえらんでね</h1>
   <a class="back" href="/">← もどる</a>
 </header>
 
@@ -69,17 +70,17 @@
   {% if samples %}
     <div class="grid">
       {% for s in samples %}
-        <a class="card" href="/submit/{{ s.id }}/">
+        <a class="card" href="{% url 'submit' s.id %}">
           <img class="thumb" src="{{ s.image.url }}" alt="{{ s.title }}">
           <div class="title">{{ s.title }}</div>
-          <button class="btn" type="button">これで採点する</button>
+          <span class="btn">これで採点する</span>
         </a>
       {% endfor %}
     </div>
   {% else %}
     <div class="empty">
       <p><strong>お手本がまだありません。</strong></p>
-      <p>先生が「お手本の写真をとる」で登録してください。</p>
+      <p>先生が「お手本を登録する」で{{ writing_type_label }}のお手本を登録してください。</p>
       <p><a href="/">トップにもどる</a></p>
     </div>
   {% endif %}
