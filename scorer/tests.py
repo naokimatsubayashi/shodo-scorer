@@ -266,6 +266,8 @@ class WritingModeTests(TestCase):
                 initial = self.client.get(start_url)
                 self.assertContains(initial, "お手本を入力する")
                 self.assertContains(initial, "作品を入力する")
+                if writing_type == "pencil":
+                    self.assertContains(initial, "文字を一つずつ比べて採点します")
 
                 response = self.client.post(
                     reverse("set_current_sample", args=[writing_type]),

@@ -57,6 +57,10 @@
     <a class="back" href="{% url 'top' %}">← トップにもどる</a>
     <h1>{{ writing_type_label }}採点</h1>
 
+    {% if writing_type == "pencil" %}
+      <p class="hint">文字を一つずつ比べて採点します。</p>
+    {% endif %}
+
     {% for message in messages %}
       <p class="message" role="alert">{{ message }}</p>
     {% endfor %}
