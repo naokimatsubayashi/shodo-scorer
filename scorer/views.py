@@ -1,9 +1,12 @@
 import json
 
+from django import forms
+from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.shortcuts import render, get_object_or_404, redirect
 from django.http import JsonResponse, HttpResponseBadRequest
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .models import Sample, Submission
 from .scoring import score_overlap
@@ -19,6 +22,67 @@ def top(request):
 def home(request):
     samples = Sample.objects.order_by("-id")
     return render(request, "scorer/home.html", {"samples": samples})
+
+
+def _current_sample(request, writing_type):
+    sample_id = request.session.get(f"current_sample_{writing_type}")
+    return Sample.objects.filter(id=sample_id, writing_type=writing_type).first()
+
+
+def _image_from_request(request):
+    return forms.ImageField().clean(request.FILES.get("image"))
+
+
+@require_GET
+def writing_start(request, writing_type):
+    if writing_type not in Sample.WritingType.values:
+        return HttpResponseBadRequest("invalid writing type")
+
+    return render(request, "scorer/writing_start.html", {
+        "writing_type": writing_type,
+        "writing_type_label": Sample.WritingType(writing_type).label,
+        "sample": _current_sample(request, writing_type),
+    })
+
+
+@require_POST
+def set_current_sample(request, writing_type):
+    if writing_type not in Sample.WritingType.values:
+        return HttpResponseBadRequest("invalid writing type")
+
+    try:
+        image = _image_from_request(request)
+    except ValidationError:
+        messages.error(request, "写真を読み取れませんでした。もう一度選んでください。")
+        return redirect("writing_start", writing_type=writing_type)
+
+    sample = Sample.objects.create(
+        title=f"{Sample.WritingType(writing_type).label}のお手本",
+        image=image,
+        writing_type=writing_type,
+    )
+    request.session[f"current_sample_{writing_type}"] = sample.pk
+    return redirect("writing_start", writing_type=writing_type)
+
+
+@require_POST
+def create_submission(request, writing_type):
+    if writing_type not in Sample.WritingType.values:
+        return HttpResponseBadRequest("invalid writing type")
+
+    sample = _current_sample(request, writing_type)
+    if sample is None or str(sample.pk) != request.POST.get("sample_id"):
+        messages.error(request, "お手本を確認してから、作品を入力してください。")
+        return redirect("writing_start", writing_type=writing_type)
+
+    try:
+        image = _image_from_request(request)
+    except ValidationError:
+        messages.error(request, "写真を読み取れませんでした。もう一度選んでください。")
+        return redirect("writing_start", writing_type=writing_type)
+
+    submission = Submission.objects.create(sample=sample, image=image)
+    return redirect(f"{reverse('submit', args=[sample.pk])}?submission={submission.pk}")
 
 
 # 子ども用：サムネ付きでお手本を選ぶ画面
@@ -77,10 +141,17 @@ def submit(request, sample_id: int):
         Submission.objects.create(sample=sample, image=img)
         return redirect("submit", sample_id=sample.id)
 
-    latest_submission = sample.submissions.order_by("-id").first()
+    submission_id = request.GET.get("submission")
+    if submission_id:
+        if not submission_id.isdecimal():
+            return HttpResponseBadRequest("invalid submission")
+        latest_submission = get_object_or_404(sample.submissions, id=submission_id)
+    else:
+        latest_submission = sample.submissions.order_by("-id").first()
     return render(request, "scorer/submit.html", {
         "sample": sample,
         "latest_submission": latest_submission,
+        "direct_alignment": bool(submission_id),
         "writing_type_label": sample.get_writing_type_display(),
     })
 
@@ -181,6 +252,7 @@ def result(request, submission_id: int):
 
     return render(request, "scorer/result.html", {
         "sub": sub,
+        "current_sample": _current_sample(request, sub.sample.writing_type),
         "writing_type_label": sub.sample.get_writing_type_display(),
         "rank": rank,
         "comment": comment,

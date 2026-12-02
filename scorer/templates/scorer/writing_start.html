@@ -1,0 +1,92 @@
+{% load static %}
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ writing_type_label }}採点</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f7f7f7;
+      color: #222;
+      font-family: "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    }
+    .page { max-width: 520px; margin: 0 auto; padding: 24px 16px 40px; }
+    .back { color: #444; font-size: 16px; }
+    h1 { margin: 20px 0 24px; font-size: 28px; }
+    .photo-form { margin: 0 0 16px; }
+    .photo-button {
+      display: block;
+      width: 100%;
+      min-height: 76px;
+      padding: 18px;
+      border: 0;
+      border-radius: 18px;
+      font-size: 21px;
+      font-weight: 700;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+    .sample-button { background: #ffd400; color: #222; }
+    .work-button { background: #1976d2; color: #fff; }
+    .photo-button:disabled { background: #dedede; color: #666; cursor: default; }
+    .sample-preview {
+      margin: 0 0 22px;
+      padding: 14px;
+      border-radius: 14px;
+      background: #fff;
+      text-align: center;
+    }
+    .sample-preview p { margin: 0 0 10px; font-weight: 700; }
+    .sample-preview img {
+      display: block;
+      max-width: 100%;
+      max-height: 220px;
+      margin: 0 auto;
+      object-fit: contain;
+    }
+    .hint { margin: 0 0 16px; color: #555; line-height: 1.5; }
+    .message { padding: 12px; border-radius: 10px; background: #fff0e6; line-height: 1.5; }
+    #upload-status { min-height: 1.5em; color: #555; }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <a class="back" href="{% url 'top' %}">← トップにもどる</a>
+    <h1>{{ writing_type_label }}採点</h1>
+
+    {% for message in messages %}
+      <p class="message" role="alert">{{ message }}</p>
+    {% endfor %}
+
+    <form class="photo-form" method="post" enctype="multipart/form-data"
+          action="{% url 'set_current_sample' writing_type %}">
+      {% csrf_token %}
+      <input class="photo-input" type="file" name="image" accept="image/*" hidden>
+      <button class="photo-button sample-button" type="button">📷 お手本を入力する</button>
+    </form>
+
+    {% if sample %}
+      <div class="sample-preview">
+        <p>いまのお手本</p>
+        <img src="{{ sample.image.url }}" alt="いまのお手本">
+      </div>
+    {% else %}
+      <p class="hint">まず、お手本の写真を入れてね。</p>
+    {% endif %}
+
+    <form class="photo-form" method="post" enctype="multipart/form-data"
+          action="{% url 'create_submission' writing_type %}">
+      {% csrf_token %}
+      {% if sample %}<input type="hidden" name="sample_id" value="{{ sample.id }}">{% endif %}
+      <input class="photo-input" type="file" name="image" accept="image/*" hidden>
+      <button class="photo-button work-button" type="button"{% if not sample %} disabled{% endif %}>✏️ 作品を入力する</button>
+    </form>
+
+    <p id="upload-status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="{% static 'scorer/js/photo_upload.js' %}"></script>
+</body>
+</html>

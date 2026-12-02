@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import cv2
 import numpy as np
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from .models import Sample, Submission
@@ -142,8 +142,8 @@ class WritingModeTests(TestCase):
         select_url = reverse("sample_select")
 
         top = self.client.get(reverse("top"))
-        self.assertContains(top, f"{select_url}?mode=brush")
-        self.assertContains(top, f"{select_url}?mode=pencil")
+        self.assertContains(top, reverse("writing_start", args=["brush"]))
+        self.assertContains(top, reverse("writing_start", args=["pencil"]))
         self.assertQuerySetEqual(self.client.get(select_url).context["samples"], [brush])
         self.assertQuerySetEqual(
             self.client.get(select_url, {"mode": "pencil"}).context["samples"],
@@ -200,3 +200,110 @@ class WritingModeTests(TestCase):
         self.assertEqual(response.json()["detail"], expected_detail)
         result = self.client.get(response.json()["redirect"])
         self.assertContains(result, "毛筆の採点結果")
+
+    def test_two_button_flow_can_score_repeated_works_for_both_modes(self):
+        for writing_type in ("brush", "pencil"):
+            with self.subTest(writing_type=writing_type):
+                start_url = reverse("writing_start", args=[writing_type])
+                initial = self.client.get(start_url)
+                self.assertContains(initial, "お手本を入力する")
+                self.assertContains(initial, "作品を入力する")
+
+                response = self.client.post(
+                    reverse("set_current_sample", args=[writing_type]),
+                    {"image": self._photo_upload()},
+                )
+                self.assertRedirects(response, start_url)
+                sample = Sample.objects.latest("id")
+                self.assertEqual(sample.writing_type, writing_type)
+                page = self.client.get(start_url)
+                self.assertEqual(page.context["sample"], sample)
+                self.assertContains(page, sample.image.url)
+
+                upload_url = reverse("create_submission", args=[writing_type])
+                response = self.client.post(upload_url, {
+                    "sample_id": sample.id,
+                    "image": self._photo_upload(),
+                })
+                submission = sample.submissions.latest("id")
+                align_url = f"{reverse('submit', args=[sample.id])}?submission={submission.id}"
+                self.assertRedirects(response, align_url)
+                alignment = self.client.get(align_url)
+                self.assertContains(alignment, f'data-submission-id="{submission.id}"')
+                self.assertNotContains(alignment, "写真を送る")
+
+                score = self.client.post(
+                    reverse("score", args=[submission.id]),
+                    {"tx": 0, "ty": 0, "scale": 1, "rotate": 0},
+                    content_type="application/json",
+                )
+                self.assertEqual(score.status_code, 200)
+                self.assertEqual(score.json()["score"], 100.0)
+                result = self.client.get(score.json()["redirect"])
+                self.assertContains(result, "次の作品を入力する")
+                self.assertContains(result, upload_url)
+
+                self.client.post(upload_url, {
+                    "sample_id": sample.id,
+                    "image": self._photo_upload(),
+                })
+                self.assertEqual(sample.submissions.count(), 2)
+                original_alignment = self.client.get(align_url)
+                self.assertContains(original_alignment, f'data-submission-id="{submission.id}"')
+
+    def test_new_sample_replaces_current_sample_and_preserves_old_results(self):
+        mode = "brush"
+        sample_url = reverse("set_current_sample", args=[mode])
+        work_url = reverse("create_submission", args=[mode])
+        start_url = reverse("writing_start", args=[mode])
+        self.client.post(sample_url, {"image": self._photo_upload()})
+        old_sample = Sample.objects.latest("id")
+        self.client.post(work_url, {"sample_id": old_sample.id, "image": self._photo_upload()})
+        old_submission = old_sample.submissions.get()
+
+        self.client.post(sample_url, {"image": self._photo_upload()})
+        new_sample = Sample.objects.latest("id")
+        self.assertNotEqual(old_sample.id, new_sample.id)
+        self.assertEqual(self.client.get(start_url).context["sample"], new_sample)
+        self.assertTrue(Submission.objects.filter(id=old_submission.id).exists())
+        self.assertEqual(self.client.get(reverse("result", args=[old_submission.id])).status_code, 200)
+
+        stale_upload = self.client.post(work_url, {
+            "sample_id": old_sample.id,
+            "image": self._photo_upload(),
+        })
+        self.assertRedirects(stale_upload, start_url)
+        self.assertEqual(old_sample.submissions.count(), 1)
+        self.assertEqual(new_sample.submissions.count(), 0)
+
+        self.client.post(work_url, {"sample_id": new_sample.id, "image": self._photo_upload()})
+        self.assertEqual(new_sample.submissions.count(), 1)
+
+    def test_samples_are_independent_between_browsers_and_modes(self):
+        other_client = Client()
+        brush_url = reverse("set_current_sample", args=["brush"])
+        pencil_url = reverse("set_current_sample", args=["pencil"])
+        self.client.post(brush_url, {"image": self._photo_upload()})
+        brush = Sample.objects.latest("id")
+        self.client.post(pencil_url, {"image": self._photo_upload()})
+        pencil = Sample.objects.latest("id")
+        other_client.post(brush_url, {"image": self._photo_upload()})
+        other_brush = Sample.objects.latest("id")
+
+        self.assertEqual(self.client.get(reverse("writing_start", args=["brush"])).context["sample"], brush)
+        self.assertEqual(self.client.get(reverse("writing_start", args=["pencil"])).context["sample"], pencil)
+        self.assertEqual(other_client.get(reverse("writing_start", args=["brush"])).context["sample"], other_brush)
+        self.assertIsNone(other_client.get(reverse("writing_start", args=["pencil"])).context["sample"])
+
+    def test_invalid_photo_keeps_the_existing_sample(self):
+        sample_url = reverse("set_current_sample", args=["pencil"])
+        start_url = reverse("writing_start", args=["pencil"])
+        self.client.post(sample_url, {"image": self._photo_upload()})
+        sample = Sample.objects.latest("id")
+        bad_photo = SimpleUploadedFile("invalid.png", b"not an image", content_type="image/png")
+
+        response = self.client.post(sample_url, {"image": bad_photo}, follow=True)
+        self.assertRedirects(response, start_url)
+        self.assertContains(response, "写真を読み取れませんでした")
+        self.assertEqual(response.context["sample"], sample)
+        self.assertEqual(Sample.objects.count(), 1)

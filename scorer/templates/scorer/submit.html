@@ -159,13 +159,18 @@
 
 <div class="page">
 
-  <h1>{{ writing_type_label }}採点：{{ sample.title|default:"(no title)" }}</h1>
+  <h1>{{ writing_type_label }}採点{% if not direct_alignment %}：{{ sample.title|default:"(no title)" }}{% endif %}</h1>
 
   <p class="hint">
-    <a href="{% url 'top' %}">← トップにもどる</a>
+    {% if direct_alignment %}
+      <a href="{% url 'writing_start' sample.writing_type %}">← 写真の入力にもどる</a>
+    {% else %}
+      <a href="{% url 'top' %}">← トップにもどる</a>
+    {% endif %}
   </p>
 
 
+  {% if not direct_alignment %}
   <!-- ① お手本 -->
   <div class="card">
 
@@ -232,12 +237,14 @@
   </div>
 
 
+  {% endif %}
+
   {% if latest_submission %}
 
     <!-- ③ 重ねて位置合わせ -->
     <div class="card">
 
-      <h3>③ かさねて、位置をあわせる</h3>
+      <h3>かさねて、位置をあわせる</h3>
 
       <div
         id="app"
@@ -329,7 +336,7 @@
     <!-- ④ 採点 -->
     <div class="card">
 
-      <h3>④ この位置で採点する</h3>
+      <h3>この位置で採点する</h3>
 
       <p class="note">
         お手本と自分の作品の位置が合ったら、下のボタンを押してください。

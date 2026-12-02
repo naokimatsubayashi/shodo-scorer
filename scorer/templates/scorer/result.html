@@ -1,3 +1,4 @@
+{% load static %}
 <!doctype html>
 <html lang="ja">
 <head>
@@ -50,6 +51,13 @@
     .score-detail div { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:1px solid #ddd; }
     .score-detail dd { margin:0; font-weight:bold; white-space:nowrap; }
     .back { margin-top: 30px; font-size: 18px; }
+    .next-work { max-width:480px; margin:20px 0; }
+    .next-work button, .next-link {
+      display:block; width:100%; box-sizing:border-box; padding:16px;
+      border:0; border-radius:12px; background:#0b6cff; color:#fff;
+      font-size:20px; font-weight:700; text-align:center; text-decoration:none;
+    }
+    .next-work button:disabled { opacity:0.6; }
   </style>
 </head>
 <body>
@@ -88,6 +96,21 @@
     <strong>コメント：</strong> {{ comment }}
   </div>
 
+  <div class="next-work">
+    {% if current_sample.id == sub.sample_id %}
+      <form class="photo-form" method="post" enctype="multipart/form-data"
+            action="{% url 'create_submission' sub.sample.writing_type %}">
+        {% csrf_token %}
+        <input type="hidden" name="sample_id" value="{{ sub.sample_id }}">
+        <input class="photo-input" type="file" name="image" accept="image/*" hidden>
+        <button class="photo-button" type="button">📷 次の作品を入力する</button>
+      </form>
+      <p id="upload-status" role="status" aria-live="polite"></p>
+    {% else %}
+      <a class="next-link" href="{% url 'writing_start' sub.sample.writing_type %}">次の作品を入力する</a>
+    {% endif %}
+  </div>
+
   {% if sub.sample.writing_type == "pencil" %}
     {% if sub.detail_json and not sub.detail_json.line_detection_error %}
       <h3>採点の内訳</h3>
@@ -124,8 +147,9 @@
   <img src="{{ sub.image.url }}" alt="提出作品の写真">
 
   <div class="back">
-    <a href="{% url 'submit' sub.sample.id %}">← もう一度位置を調整して採点する</a>
+    <a href="{% url 'submit' sub.sample.id %}?submission={{ sub.id }}">← もう一度位置を調整して採点する</a>
   </div>
 
+  <script src="{% static 'scorer/js/photo_upload.js' %}"></script>
 </body>
 </html>

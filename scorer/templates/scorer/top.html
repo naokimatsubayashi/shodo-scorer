@@ -67,17 +67,6 @@
       color: #fff;
     }
 
-    .btn-sample {
-      background: #ffd400;
-      font-size: 18px;
-      padding: 16px;
-    }
-
-    .note {
-      font-size: 14px;
-      color: #666;
-      margin-top: 10px;
-    }
   </style>
 </head>
 
@@ -98,29 +87,17 @@
   <h2>どちらを採点しますか？</h2>
   <a
     class="btn btn-brush"
-    href="{% url 'sample_select' %}?mode=brush"
+    href="{% url 'writing_start' 'brush' %}"
   >
     🖌️ 毛筆採点
   </a>
 
   <a
     class="btn btn-pencil"
-    href="{% url 'sample_select' %}?mode=pencil"
+    href="{% url 'writing_start' 'pencil' %}"
   >
     ✏️ 硬筆採点
   </a>
-
-  <!-- お手本登録 -->
-  <a
-    class="btn btn-sample"
-    href="{% url 'sample_new' %}"
-  >
-    📸 先生用：お手本を登録する
-  </a>
-
-  <div class="note">
-    ※ お手本の登録は先生が行ってください。登録時に毛筆・硬筆を選べます。
-  </div>
 
 </div>
 
