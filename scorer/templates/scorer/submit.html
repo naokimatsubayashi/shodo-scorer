@@ -266,6 +266,10 @@
         指でドラッグして位置を動かせます。
       </p>
 
+      {% if sample.writing_type == "pencil" %}
+        <p class="note">移動と拡大は表示を合わせるための調整です。硬筆は文字ごとに位置を合わせて採点します。</p>
+      {% endif %}
+
 
       <!-- ③の中で細かく調整 -->
       <div class="adjustments">

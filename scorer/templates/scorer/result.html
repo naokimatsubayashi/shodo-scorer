@@ -58,6 +58,8 @@
       font-size:20px; font-weight:700; text-align:center; text-decoration:none;
     }
     .next-work button:disabled { opacity:0.6; }
+    .character-scores { display:flex; flex-wrap:wrap; gap:8px; padding:0; list-style:none; }
+    .character-scores li { padding:7px 10px; border-radius:8px; background:#f1f1f1; }
   </style>
 </head>
 <body>
@@ -65,7 +67,9 @@
   <h1>{{ writing_type_label }}の採点結果</h1>
 
   <div class="score-box">
-    {% if sub.score is not None %}
+    {% if sub.detail_json.line_detection_error %}
+      <p>写真の文字を読み取れなかったため、採点できませんでした。</p>
+    {% elif sub.score is not None %}
       <div class="score-label">あなたの点数</div>
       <div>
         <span class="score-value">{{ sub.score|floatformat:1 }}</span>
@@ -114,9 +118,12 @@
   {% if sub.sample.writing_type == "pencil" %}
     {% if sub.detail_json and not sub.detail_json.line_detection_error %}
       <h3>採点の内訳</h3>
+      {% if sub.detail_json.method == "character_shapes" %}
+        <p>お手本{{ sub.detail_json.reference_character_count }}文字、作品{{ sub.detail_json.submission_character_count }}文字を検出しました。</p>
+      {% endif %}
       <dl class="score-detail">
         <div>
-          <dt>線の位置の近さ</dt>
+          <dt>{% if sub.detail_json.method == "character_shapes" %}文字の形の一致{% else %}線の位置の近さ{% endif %}</dt>
           <dd>{{ sub.detail_json.position_score|floatformat:1 }}点</dd>
         </div>
         <div>
@@ -128,6 +135,20 @@
           <dd>{{ sub.detail_json.extra_score|floatformat:1 }}点</dd>
         </div>
       </dl>
+      {% if sub.detail_json.method == "character_shapes" %}
+        <details>
+          <summary>文字ごとの点数を見る</summary>
+          {% regroup sub.detail_json.characters by line as lines %}
+          {% for line in lines %}
+            <h4>{{ line.grouper }}行目</h4>
+            <ol class="character-scores">
+              {% for character in line.list %}
+                <li>{{ character.index }}文字目 {{ character.score|floatformat:1 }}点</li>
+              {% endfor %}
+            </ol>
+          {% endfor %}
+        </details>
+      {% endif %}
     {% endif %}
   {% else %}
     <h3>採点の内訳（参考）</h3>

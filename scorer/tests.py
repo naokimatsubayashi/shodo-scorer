@@ -49,11 +49,11 @@ class PencilScoringTests(SimpleTestCase):
         self.assertEqual(detail["missing_score"], 100.0)
         self.assertEqual(detail["extra_score"], 100.0)
 
-    def test_small_offset_scores_higher_than_large_offset(self):
+    def test_character_score_is_independent_of_whole_page_position(self):
         small_offset_score, _ = self._score(tx=2)
         large_offset_score, _ = self._score(tx=30)
 
-        self.assertGreater(small_offset_score, large_offset_score)
+        self.assertEqual(small_offset_score, large_offset_score)
         self.assertGreaterEqual(small_offset_score, 90.0)
 
     def test_missing_and_extra_strokes_are_reported_separately(self):
@@ -109,6 +109,64 @@ class PencilScoringTests(SimpleTestCase):
         enlarged_score, _ = self._score(tx=80, submission=enlarged)
 
         self.assertAlmostEqual(regular_score, enlarged_score, delta=2.0)
+
+    def test_characters_are_compared_individually_with_missing_characters_penalized(self):
+        def make_writing(shift_one=False, omit_one=False, different_one=False):
+            image = np.full((400, 650, 3), 255, dtype=np.uint8)
+            for row, text in enumerate(("ABC", "DEF")):
+                for column, character in enumerate(text):
+                    if omit_one and row == 0 and column == 1:
+                        continue
+                    if different_one and row == 0 and column == 1:
+                        character = "Z"
+                    y = 110 + row * 175
+                    if shift_one and row == 0 and column == 1:
+                        y += 35
+                    cv2.putText(
+                        image,
+                        character,
+                        (90 + column * 170, y),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        2,
+                        (0, 0, 0),
+                        4,
+                        cv2.LINE_AA,
+                    )
+            return image
+
+        self._write_image(self.sample_path, make_writing())
+        aligned, aligned_detail = self._score(submission=make_writing())
+        shifted, shifted_detail = self._score(submission=make_writing(shift_one=True))
+        missing, missing_detail = self._score(submission=make_writing(omit_one=True))
+        different, _ = self._score(submission=make_writing(different_one=True))
+
+        self.assertEqual(aligned_detail["reference_character_count"], 6)
+        self.assertEqual(shifted_detail["submission_character_count"], 6)
+        self.assertAlmostEqual(aligned, shifted, delta=2.0)
+        self.assertEqual(missing_detail["submission_character_count"], 5)
+        self.assertLess(missing, shifted)
+        self.assertLess(different, aligned)
+
+        vertical_reference = cv2.rotate(make_writing(), cv2.ROTATE_90_COUNTERCLOCKWISE)
+        vertical_shifted = cv2.rotate(
+            make_writing(shift_one=True), cv2.ROTATE_90_COUNTERCLOCKWISE,
+        )
+        self._write_image(self.sample_path, vertical_reference)
+        vertical_score, vertical_detail = self._score(submission=vertical_shifted)
+        self.assertEqual(vertical_detail["reference_character_count"], 6)
+        self.assertEqual(vertical_detail["submission_character_count"], 6)
+        self.assertAlmostEqual(vertical_score, aligned, delta=2.0)
+
+    def test_large_single_character_is_not_removed_as_a_paper_line(self):
+        writing = np.full((1000, 1000, 3), 255, dtype=np.uint8)
+        cv2.line(writing, (250, 500), (750, 500), (0, 0, 0), 5)
+        cv2.line(writing, (500, 250), (500, 750), (0, 0, 0), 5)
+        self._write_image(self.sample_path, writing)
+
+        score, detail = self._score(submission=writing)
+
+        self.assertEqual(score, 100.0)
+        self.assertEqual(detail["reference_character_count"], 1)
 
 
 @override_settings(DEBUG=True, SECURE_SSL_REDIRECT=False)
@@ -250,6 +308,33 @@ class WritingModeTests(TestCase):
                 self.assertEqual(sample.submissions.count(), 2)
                 original_alignment = self.client.get(align_url)
                 self.assertContains(original_alignment, f'data-submission-id="{submission.id}"')
+
+    def test_blank_pencil_photo_does_not_receive_a_score_or_rank(self):
+        sample = Sample.objects.create(
+            title="Pencil reference",
+            writing_type=Sample.WritingType.PENCIL,
+            image=self._photo_upload(),
+        )
+        blank = np.full((160, 192, 3), 255, dtype=np.uint8)
+        _, encoded = cv2.imencode(".png", blank)
+        submission = Submission.objects.create(
+            sample=sample,
+            image=SimpleUploadedFile("blank.png", encoded.tobytes(), content_type="image/png"),
+        )
+
+        response = self.client.post(
+            reverse("score", args=[submission.pk]),
+            {"tx": 0, "ty": 0, "scale": 1, "rotate": 0},
+            content_type="application/json",
+        )
+
+        self.assertIsNone(response.json()["score"])
+        submission.refresh_from_db()
+        self.assertIsNone(submission.score)
+        result = self.client.get(response.json()["redirect"])
+        self.assertContains(result, "採点できませんでした")
+        self.assertContains(result, "作品の線を読み取れませんでした")
+        self.assertNotContains(result, "ランク：D")
 
     def test_new_sample_replaces_current_sample_and_preserves_old_results(self):
         mode = "brush"

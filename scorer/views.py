@@ -185,13 +185,13 @@ def score(request, submission_id: int):
         scale=scale,
         rotate=rotate,
     )
-    sub.score = score_value
+    sub.score = None if detail.get("line_detection_error") else score_value
     sub.detail_json = detail
     sub.save()
 
     return JsonResponse({
         "ok": True,
-        "score": score_value,
+        "score": sub.score,
         "detail": detail,
         "redirect": f"/result/{sub.id}/",
     })
@@ -248,7 +248,10 @@ def result(request, submission_id: int):
     detail = sub.detail_json if sub.detail_json else {}
 
     rank = _rank_from_score(score_value) if score_value is not None else "-"
-    comment = _comment_from_detail(score_value, detail) if score_value is not None else "まだ採点されていません。"
+    if detail.get("line_detection_error"):
+        comment = _comment_from_detail(0.0, detail)
+    else:
+        comment = _comment_from_detail(score_value, detail) if score_value is not None else "まだ採点されていません。"
 
     return render(request, "scorer/result.html", {
         "sub": sub,
